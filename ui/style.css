@@ -121,12 +121,14 @@ section > h2 { margin-bottom: 10px; }
 /* İlk ekran */
 body.first { grid-template-columns: 0 minmax(0, 1fr); }
 .first .rail { visibility: hidden; padding: 0; overflow: hidden; }
-.first main { padding: 0 44px; }
-.setup { margin: 0 auto; max-width: 760px !important; }
+.first main { padding: 0 44px; overflow: hidden; }
+.setup { margin: 0 auto; max-width: 760px !important; height: 100%; display: flex; flex-direction: column; }
+.setup > * { flex: none; }
+.setup > .setup-apps { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--control-hover) transparent; }
 .setup .head { align-items: center; }
 .setup .head .side { display: flex; gap: 10px; }
 .setup section { margin-bottom: 14px; }
-.setup section:last-of-type { margin-bottom: 4px; }
+.setup section:last-of-type { margin-bottom: 0; }
 .setup .row { padding: 11px 20px; }
 .setup .row:has(> img) + .row:has(> img)::before { left: 84px; }
 .setup .row > svg { color: var(--muted); width: 22px; height: 22px; }
@@ -134,7 +136,7 @@ body.first { grid-template-columns: 0 minmax(0, 1fr); }
 .tick { width: 20px; height: 20px; margin: 0 0 0 8px; accent-color: var(--accent); }
 .link { padding: 8px 20px; color: var(--link); font-size: 13px; }
 .link:hover { text-decoration: underline; }
-.setup-end { display: flex; justify-content: flex-end; position: sticky; bottom: 0; padding: 10px 0 20px; background: var(--bg); }
+.setup-end { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0 20px; }
 .btn.large { height: 40px; padding: 0 28px; font-size: 14px; }
 
 /* Shelf */
@@ -212,12 +214,30 @@ main > .shelf { max-width: 1320px; }
 #toasts { position: fixed; right: 22px; bottom: 22px; display: grid; gap: 8px; z-index: 10; }
 .toast { padding: 12px 16px; border-radius: 12px; max-width: 420px; user-select: text; }
 .toast.bad { background: var(--bad-soft); }
-dialog { border: 0; border-radius: 14px; color: var(--text); padding: 24px; width: 440px; }
+dialog[open] { display: flex; }
+dialog form { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+/* Uzun metin kayar, düğmeler hep görünür. */
+dialog form > * { flex: none; }
+dialog form > p, #reader pre { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+dialog { max-height: calc(100vh - 32px); border: 0; border-radius: 14px; color: var(--text); padding: 24px; width: 440px; }
 dialog::backdrop { background: #00000059; }
 dialog p { margin: 8px 0 22px; color: var(--muted); }
 #reader { width: min(760px, calc(100vw - 48px)); }
 #reader pre { height: min(560px, calc(100vh - 210px)); margin: 12px 0 20px; overflow: auto; color: var(--muted); font: 12px/1.5 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Alçak pencere: 1366x768 ekranda %125 ve %150 ölçek */
+@media (max-height: 600px) {
+  .setup .head { margin-bottom: 14px; }
+  .setup .row { padding: 7px 20px; }
+  .setup section { margin-bottom: 10px; }
+  .setup-end { padding: 10px 0 14px; }
+}
+@media (max-height: 520px) {
+  .rail { padding: 14px 12px 12px; }
+  .brand { margin-bottom: 14px; }
+  .nav { padding: 6px 11px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .switch, .switch::after, .progress i { transition: none; }

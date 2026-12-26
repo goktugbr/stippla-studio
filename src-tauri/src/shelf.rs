@@ -705,9 +705,9 @@ fn choices(kind: &str, tree: &Value) -> Vec<Choice> {
 
 /// Dosyayı indirir; boyutu ve MD5 özeti tutmadan son adını almaz. Kopan indirme kaldığı yerden sürer.
 fn fetch_checked(agent: &ureq::Agent, file: &Part, dest: &Path, control: &Control, progress: &mut dyn FnMut(u64)) -> Result<(), Stop> {
-    let open = |from: u64| agent.get(&file.url).header("Range", format!("bytes={from}-")).call().map_err(|e| download::Fault::Again(e.to_string()));
+    let open = download::open_url(agent, &file.url);
     for _ in 0..3 {
-        match download::fetch_with::<Md5>(&open, dest, file.size, &file.md5, control, &mut *progress) {
+        match download::fetch_with::<Md5>(open.clone(), dest, file.size, &file.md5, control, &mut *progress) {
             // Bozuk parça silindi: baştan bir daha.
             Err(Stop::Failed(e)) if e == say!("e_hash") => {}
             other => return other,

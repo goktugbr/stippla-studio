@@ -6,6 +6,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 #[derive(Debug, PartialEq)]
@@ -86,6 +87,57 @@ pub enum Fault {
     Final(String),
 }
 
+/// Dosyayı verilen bayttan başlayarak getirir.
+pub type Open = Arc<dyn Fn(u64) -> Result<ureq::http::Response<ureq::Body>, Fault> + Send + Sync>;
+
+/// Bağlantıdan gelenler.
+enum Piece {
+    /// Yanıt geldi; `true`: sunucu istenen yerden sürdürüyor.
+    Started(bool),
+    Data(Vec<u8>),
+    Broken(Fault),
+}
+
+/// Ağı ayrı bir iş parçacığında okur: susan bağlantı durdurmayı ve vazgeçmeyi bekletmesin.
+/// Alıcı bırakılırsa iş parçacığı en geç bağlantının kendi süre sınırında biter; dosyaya hiç dokunmaz.
+fn read_apart(open: Open, from: u64) -> mpsc::Receiver<Piece> {
+    let (send, pieces) = mpsc::sync_channel(4);
+    std::thread::spawn(move || {
+        let response = match open(from) {
+            Ok(r) => r,
+            Err(f) => return drop(send.send(Piece::Broken(f))),
+        };
+        if send.send(Piece::Started(response.status() == 206)).is_err() {
+            return;
+        }
+        let mut body = response.into_body().into_reader();
+        let mut buf = vec![0; 256 * 1024];
+        loop {
+            let piece = match body.read(&mut buf) {
+                Ok(0) => return,
+                Ok(n) => Piece::Data(buf[..n].to_vec()),
+                Err(e) => return drop(send.send(Piece::Broken(Fault::Again(e.to_string())))),
+            };
+            if send.send(piece).is_err() {
+                return;
+            }
+        }
+    });
+    pieces
+}
+
+/// Sıradaki parça; bağlantı bittiyse yok. Beklerken durdurma isteğine hemen uyar.
+fn next_piece(pieces: &mpsc::Receiver<Piece>, control: &Control) -> Result<Option<Piece>, Stop> {
+    loop {
+        control.check()?;
+        match pieces.recv_timeout(Duration::from_millis(100)) {
+            Ok(piece) => return Ok(Some(piece)),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+        }
+    }
+}
+
 /// `url` adresini `dest` dosyasına indirir. Yarım kalan `.part` dosyasından sürdürür ve
 /// dosyayı ancak boyutu ile özeti doğruysa son adına taşır.
 pub fn fetch(
@@ -97,13 +149,17 @@ pub fn fetch(
     control: &Control,
     progress: impl FnMut(u64),
 ) -> Result<(), Stop> {
-    let open = |from: u64| agent.get(url).header("Range", format!("bytes={from}-")).call().map_err(|e| Fault::Again(e.to_string()));
-    fetch_with::<Sha256>(&open, dest, size, sha256, control, progress)
+    fetch_with::<Sha256>(open_url(agent, url), dest, size, sha256, control, progress)
 }
 
-/// `open(n)` dosyayı n. bayttan başlayarak getirir. `H`: `sum` özetinin türü.
+pub fn open_url(agent: &ureq::Agent, url: &str) -> Open {
+    let (agent, url) = (agent.clone(), url.to_string());
+    Arc::new(move |from| agent.get(&url).header("Range", format!("bytes={from}-")).call().map_err(|e| Fault::Again(e.to_string())))
+}
+
+/// `H`: `sum` özetinin türü.
 pub fn fetch_with<H: Digest>(
-    open: &dyn Fn(u64) -> Result<ureq::http::Response<ureq::Body>, Fault>,
+    open: Open,
     dest: &Path,
     size: u64,
     sum: &str,
@@ -129,14 +185,19 @@ pub fn fetch_with<H: Digest>(
         control.check()?;
         let mut last_try = false;
         let result = (|| -> Result<(), Stop> {
-            let response = open(have).map_err(|f| match f {
-                Fault::Again(e) => Stop::Failed(e),
-                Fault::Final(e) => {
-                    last_try = true;
-                    Stop::Failed(e)
-                }
-            })?;
-            if response.status() != 206 && have > 0 {
+            let pieces = read_apart(open.clone(), have);
+            let mut broken = |f: Fault| {
+                let (Fault::Again(e) | Fault::Final(e)) = &f;
+                let e = e.clone();
+                last_try = matches!(f, Fault::Final(_));
+                Err(Stop::Failed(e))
+            };
+            let resumed = match next_piece(&pieces, control)? {
+                Some(Piece::Started(resumed)) => resumed,
+                Some(Piece::Broken(f)) => return broken(f),
+                _ => return Ok(()),
+            };
+            if !resumed && have > 0 {
                 // Sunucu kaldığı yerden sürdürmüyor: baştan al.
                 have = 0;
                 hash = H::new();
@@ -144,20 +205,18 @@ pub fn fetch_with<H: Digest>(
             let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(&part)?;
             file.set_len(have)?;
             std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(have))?;
-            let mut body = response.into_body().into_reader();
-            let mut buf = vec![0; 256 * 1024];
             loop {
-                control.check()?;
-                let n = body.read(&mut buf)?;
-                if n == 0 {
-                    return Ok(());
-                }
-                if have + n as u64 > size {
+                let data = match next_piece(&pieces, control)? {
+                    Some(Piece::Data(data)) => data,
+                    Some(Piece::Broken(f)) => return broken(f),
+                    _ => return Ok(()),
+                };
+                if have + data.len() as u64 > size {
                     return Err(Stop::Failed(say!("e_too_big")));
                 }
-                file.write_all(&buf[..n])?;
-                hash.update(&buf[..n]);
-                have += n as u64;
+                file.write_all(&data)?;
+                hash.update(&data);
+                have += data.len() as u64;
                 progress(have);
             }
         })();
@@ -291,6 +350,33 @@ pub mod tests {
         // Gerçek programda da toplam süre sınırı yok.
         let config = agent();
         assert_eq!((config.config().timeout_per_read(), config.config().timeouts().recv_body, config.config().timeouts().global), (Some(SILENCE), None, None));
+    }
+
+    /// Susan ya da hiç yanıt vermeyen bağlantı vazgeçmeyi ve durdurmayı bekletmez.
+    #[test]
+    fn a_frozen_connection_can_be_stopped_at_once() {
+        let (data, sha) = sample();
+        // Bağlantıyı açık tutar: biri 200.000 bayttan sonra susar, öbürü başlığı bile göndermez.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mute = format!("http://{}/f", listener.local_addr().unwrap());
+        for (name, kept) in [("silent", Some(200_000)), ("mute", None)] {
+            for (stop, expected) in [(Control::cancel as fn(&Control), Stop::Cancelled), (Control::pause, Stop::Paused)] {
+                let url = if name == "silent" { serve_slowly(data.clone(), 200_000, Duration::ZERO).0 } else { mute.clone() };
+                let dest = crate::test_dir(&format!("dl-frozen-{name}-{expected:?}")).join("f.bin");
+                let control = Control::default();
+                let (r, waited) = std::thread::scope(|s| {
+                    let job = s.spawn(|| fetch(&plain_agent(), &url, &dest, data.len() as u64, &sha, &control, |_| {}));
+                    std::thread::sleep(Duration::from_millis(700));
+                    assert!(!job.is_finished());
+                    let begin = std::time::Instant::now();
+                    stop(&control);
+                    (job.join().unwrap(), begin.elapsed())
+                });
+                assert_eq!(r, Err(expected), "{name}");
+                assert!(waited < Duration::from_secs(1), "{name} {waited:?}");
+                assert_eq!(fs::metadata(part_path(&dest)).ok().map(|m| m.len()), kept, "{name}");
+            }
+        }
     }
 
     #[test]

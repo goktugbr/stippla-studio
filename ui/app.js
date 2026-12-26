@@ -207,11 +207,12 @@ const PAGES = {
     const chip = (id, label) => `<button class="chip" data-do="filter" data-id="${id}" aria-pressed="${filter === id}">${esc(label)}</button>`;
     const list = addons.filter((a) => filter === 'all' || a.apps.includes(filter));
     const engine = state.engine;
+    const engineText = engine.running === null ? 'checking' : engine.running ? 'engine_on' : engine.startable || engine.dir ? 'engine_off' : 'folder_comfy_none';
     const showEngine = list.some((a) => a.kind === 'ai');
     return head(t('addons'), t('addons_intro'))
       + `<div class="filters">${chip('all', t('filter_all'))}${apps.map((a) => chip(a.id, pick(a.name))).join('')}</div>`
       + (showEngine ? `<section class="list"><div class="row"><div class="body"><h3><span class="dot${engine.running ? '' : ' off'}"></span>${t('engine')}</h3>
-          <p>${t(engine.running === null ? 'checking' : engine.running ? 'engine_on' : 'engine_off')}</p>
+          <p>${t(engineText)}</p>
           ${engine.models_linked ? '' : `<p class="error">${t('engine_unlinked')}</p>`}</div>
           <div class="side">${engine.running === false && engine.startable ? act('engine', '', t('start')) : ''}</div></div></section>` : '')
       + `<section class="list">${list.map(addonRow).join('')}</section>`;
@@ -234,7 +235,7 @@ const PAGES = {
         <div class="side">${act('update', 'studio', t('update'), 'primary')}</div></div>`);
     }
     return head(t('updates'), state.last_check ? t('last_check', { time: state.last_check }) : t('never_checked'), checkButton())
-      + `<section class="list">${rows.join('') || `<div class="empty">${t('up_to_date')}</div>`}</section>`
+      + (rows.length || state.last_check ? `<section class="list">${rows.join('') || `<div class="empty">${t('up_to_date')}</div>`}</section>` : '')
       + (updates.length > 1 ? act('update-all', '', t('update_all'), 'primary') : '');
   },
   downloads() {
@@ -296,17 +297,19 @@ function setupPage() {
   const retry = !looking && apps.some((a) => ['offline', 'refused', 'unchecked'].includes(a.online));
   const size = picked.reduce((sum, a) => sum + a.size, 0);
   const all = open.length && picked.length === open.length;
-  return `<div class="setup">${head(t('setup_title'), t('setup_intro'), `<div class="side">${languageSegment()}${themeSegment(false)}</div>`)}
-    <section><div class="list">${apps.map(row).join('')}</div>
-      ${open.length > 1 ? `<button class="link" data-do="pick-all" data-id="" ${finishing ? 'disabled' : ''}>${t(all ? 'select_none' : 'select_all')}</button>` : ''}
-      ${retry ? `<button class="link" data-do="retry" data-id="" ${finishing ? 'disabled' : ''}>${t('try_again')}</button>` : ''}</section>
-    <section class="list">
+  const folders = `<section class="list">
       <div class="row">${icon('folder')}<div class="body"><h3>${t('setup_folder')}</h3><p class="path">${esc(folder)}${free === null ? '' : ` · ${t('free', { size: free })}`}</p></div>
         <div class="side"><button class="btn" data-do="root" data-id="" ${finishing ? 'disabled' : ''}>${t('change')}</button></div></div>
       <div class="row">${icon('downloads')}<div class="body"><h3>${t('packages')}</h3>${packages ? `<p class="path">${esc(packages)}</p>` : `<p>${t('packages_none')}</p>`}${error ? `<p class="error">${esc(message(error))}</p>` : ''}</div>
         <div class="side"><button class="btn" data-do="packages" data-id="" ${finishing ? 'disabled' : ''}>${t(packages ? 'change' : 'choose')}</button></div></div>
-    </section>
-    <div class="setup-end"><button class="btn primary large" data-do="finish" data-id="" ${finishing ? 'disabled' : ''}>${picked.length ? t('setup_install', { n: picked.length, size }) : t('setup_continue')}</button></div></div>`;
+    </section>`;
+  // Yalnızca uygulama listesi kayar; klasörler ve düğme hep görünür.
+  return `<div class="setup">${head(t('setup_title'), t('setup_intro'), `<div class="side">${languageSegment()}${themeSegment(false)}</div>`)}
+    <section class="list setup-apps">${apps.map(row).join('')}</section>
+    ${folders}
+    <div class="setup-end"><div>${open.length > 1 ? `<button class="link" data-do="pick-all" data-id="" ${finishing ? 'disabled' : ''}>${t(all ? 'select_none' : 'select_all')}</button>` : ''}
+      ${retry ? `<button class="link" data-do="retry" data-id="" ${finishing ? 'disabled' : ''}>${t('try_again')}</button>` : ''}</div>
+      <button class="btn primary large" data-do="finish" data-id="" ${finishing ? 'disabled' : ''}>${picked.length ? t('setup_install', { n: picked.length, size }) : t('setup_continue')}</button></div></div>`;
 }
 
 // ---- Çizim ------------------------------------------------------------------
@@ -320,7 +323,9 @@ function render() {
   const key = active && `[data-do="${active.dataset.do}"][data-id="${CSS.escape(active.dataset.id ?? '')}"]`;
   document.body.classList.toggle('first', !!state.setup);
   if (state.setup) {
+    const scrolled = main.querySelector('.setup-apps')?.scrollTop ?? 0;
     main.innerHTML = setupPage();
+    main.querySelector('.setup-apps').scrollTop = scrolled;
     if (key) document.querySelector(key)?.focus({ preventScroll: true });
     return;
   }

@@ -1,6 +1,6 @@
 [package]
 name = "stippla-studio"
-version = "0.5.0"
+version = "0.5.1"
 description = "Stippla Studio: installs, opens and updates the open source Stippla apps"
 license = "GPL-3.0-or-later"
 edition = "2021"

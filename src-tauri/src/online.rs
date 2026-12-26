@@ -136,11 +136,12 @@ fn read(text: &str, release: Release) -> Result<Package, String> {
 }
 
 /// GitHub'a giden yol. Adres denetimleri burada, her istekten ve her yönlendirmeden önce yapılır.
+#[derive(Clone)]
 pub struct Net {
     agent: ureq::Agent,
     /// Testte denetimden geçen `https://sunucu/yol` isteği bu yerel sunucuya `/sunucu/yol` olarak gider. Normal derlemede yoktur.
     #[cfg(any(test, feature = "fake-github"))]
-    pub via: std::sync::Mutex<Option<String>>,
+    pub via: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Net {
@@ -153,7 +154,7 @@ impl Net {
     #[cfg(all(feature = "fake-github", not(test)))]
     pub fn new(_: ureq::Agent) -> Self {
         let agent = ureq::Agent::config_builder().proxy(None).build().into();
-        Self { agent, via: std::sync::Mutex::new(std::env::var("STIPPLA_FAKE_GITHUB").ok()) }
+        Self { agent, via: std::sync::Arc::new(std::sync::Mutex::new(std::env::var("STIPPLA_FAKE_GITHUB").ok())) }
     }
 
     /// Testler internete çıkmaz: yerel sunucu verilmemişse bağlantı yoktur.
@@ -219,15 +220,15 @@ impl Net {
     /// Kurulum dosyasını indirir; boyutu ve özeti tutmadan `dest` adını almaz.
     pub fn fetch(&self, package: &Package, url: &str, dest: &Path, control: &Control, progress: impl FnMut(u64)) -> Result<(), Stop> {
         let release = Release::of(&package.id).filter(|r| is_fixed(url, *r)).ok_or_else(|| Stop::Failed(say!("e_online_address")))?;
-        let repo = release.repo();
-        let open = |from: u64| {
-            self.get(url, &repo, Some(from)).map_err(|m| match m {
+        let (net, repo, url) = (self.clone(), release.repo(), url.to_string());
+        let open = move |from: u64| {
+            net.get(&url, &repo, Some(from)).map_err(|m| match m {
                 Miss::Offline => Fault::Again(m.message()),
                 Miss::Missing => Fault::Final(say!("e_online_file")),
                 _ => Fault::Final(m.message()),
             })
         };
-        download::fetch_with::<sha2::Sha256>(&open, dest, package.size, &package.sha256, control, progress)
+        download::fetch_with::<sha2::Sha256>(std::sync::Arc::new(open), dest, package.size, &package.sha256, control, progress)
     }
 }
 
@@ -273,6 +274,11 @@ impl Online {
 
     pub fn find(&self, id: &str) -> Option<&Package> {
         self.found.get(id)
+    }
+
+    /// En az bir yayının bulunduğu son bakış.
+    pub fn looked(&self) -> u64 {
+        if self.found.is_empty() { 0 } else { self.checked }
     }
 
     /// Bakılıp bulunamadıysa nedeni.
@@ -328,6 +334,8 @@ pub mod tests {
         Code(u16),
         /// Her bağlantıda en çok bu kadar bayt gönderip kapatır; ikinci değer kalan bağlantı sayısı, sonra hiç göndermez.
         Cut(Vec<u8>, usize, usize),
+        /// Bu kadar bayt gönderip susar, bağlantıyı kapatmaz.
+        Stall(Vec<u8>, usize),
     }
 
     type Pages = Arc<Mutex<BTreeMap<String, Answer>>>;
@@ -345,6 +353,7 @@ pub mod tests {
             let fake = Self { address: format!("http://{}", listener.local_addr().unwrap()), pages: Pages::default(), seen: Default::default() };
             let (pages, seen) = (fake.pages.clone(), fake.seen.clone());
             std::thread::spawn(move || {
+                let mut open = Vec::new();
                 for mut stream in listener.incoming().flatten() {
                     let (mut path, mut from, mut headers) = (String::new(), 0, String::new());
                     for line in BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok) {
@@ -364,10 +373,14 @@ pub mod tests {
                     let url = format!("https:/{path}");
                     seen.lock().unwrap().push((url.clone(), headers));
                     let mut pages = pages.lock().unwrap();
+                    if let Some(Answer::Stall(..)) = pages.get(&url) {
+                        open.extend(stream.try_clone());
+                    }
                     let (status, extra, data, most) = match pages.get_mut(&url) {
                         None => ("404 Not Found".to_string(), String::new(), vec![], 0),
                         Some(Answer::Code(c)) => (format!("{c} X"), String::new(), vec![], 0),
                         Some(Answer::To(to)) => ("302 Found".into(), format!("Location: {to}\r\n"), vec![], 0),
+                        Some(Answer::Stall(d, most)) => ("206 Partial Content".into(), String::new(), d.clone(), *most),
                         Some(Answer::Data(d)) => ("206 Partial Content".into(), String::new(), d[from.min(d.len())..].to_vec(), usize::MAX),
                         Some(Answer::Cut(d, most, left)) => {
                             let most = if *left > 0 { *most } else { 0 };
@@ -679,7 +692,7 @@ pub mod tests {
         agent.get(&url).header("Range", "bytes=5-").config().https_only(false).build().call().unwrap();
         println!("sent {:?}", seen.join().unwrap());
 
-        let net = Net { agent, via: std::sync::Mutex::new(Some("https:/".into())) };
+        let net = Net { agent, via: Arc::new(Mutex::new(Some("https:/".into()))) };
         let online = Online::default().refresh(&net, 1);
         for (id, ..) in RELEASES {
             println!("{id} {:?} {:?}", online.find(id).map(|p| (&p.version, p.size)), online.miss(id));

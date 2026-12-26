@@ -10,6 +10,7 @@ mod setup;
 mod shelf;
 mod system;
 mod version;
+mod window;
 
 use crate::core::{Action, Core, Settings};
 use crate::create::{Create, Request, Tool};
@@ -557,18 +558,57 @@ fn web_awake(view: &tauri::webview::PlatformWebview, awake: bool) {
 #[cfg(not(windows))]
 fn web_awake(_view: &tauri::webview::PlatformWebview, _awake: bool) {}
 
+/// Ekranların çalışma alanları ve pencerenin şimdi bulunduğu ekranın sırası.
 #[cfg(windows)]
-fn screens(w: &WebviewWindow) -> tauri::Result<Vec<(i32, i32, i32, i32)>> {
-    let areas = w.available_monitors()?;
-    Ok(areas.iter().map(|m| m.work_area()).map(|a| (a.position.x, a.position.y, a.size.width as i32, a.size.height as i32)).collect())
+fn screens(w: &WebviewWindow) -> tauri::Result<(Vec<window::Area>, usize)> {
+    let area = |m: &tauri::Monitor| {
+        let a = m.work_area();
+        window::Area { x: a.position.x, y: a.position.y, width: a.size.width as i32, height: a.size.height as i32, scale: m.scale_factor() }
+    };
+    let areas: Vec<_> = w.available_monitors()?.iter().map(area).collect();
+    let current = w.current_monitor()?.or(w.primary_monitor()?).map(|m| area(&m));
+    // Yalnız deneme derlemesi: STIPPLA_SCREEN=1024x720 küçük bir ekranın mantıksal çalışma alanı yerine geçer.
+    #[cfg(feature = "fake-github")]
+    if let (Some(a), Some((width, height))) = (current, std::env::var("STIPPLA_SCREEN").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse::<f64>().ok()?, h.parse::<f64>().ok()?))))) {
+        return Ok((vec![window::Area { width: (width * a.scale) as i32, height: (height * a.scale) as i32, ..a }], 0));
+    }
+    let main = areas.iter().position(|a| Some(*a) == current).unwrap_or(0);
+    Ok((areas, main))
 }
 
-/// Pencere gizliyken ekranı çıkarıldıysa görünür bir yere taşır.
+/// Pencereyi kayıtlı ya da olağan yerine, çalışma alanına sığdırarak koyar. Pencere görünür olur; öne gelmez.
+#[cfg(windows)]
+fn fit_window(w: &WebviewWindow, saved: Option<core::Place>) -> tauri::Result<()> {
+    let (areas, main) = screens(w)?;
+    let least = window::smallest(&areas);
+    w.set_min_size(Some(tauri::LogicalSize::new(least.0, least.1)))?;
+    let (scale, outer, inner) = (w.scale_factor()?, w.outer_position()?, w.inner_position()?);
+    let (whole, page) = (w.outer_size()?, w.inner_size()?);
+    let (left, top) = (inner.x - outer.x, inner.y - outer.y);
+    let (right, bottom) = (whole.width as i32 - page.width as i32 - left, whole.height as i32 - page.height as i32 - top);
+    let edge = |n: i32| f64::from(n.max(0)) / scale;
+    let frame = window::Frame { left: edge(left), top: edge(top), right: edge(right), bottom: edge(bottom) };
+    if let Some(place) = window::open_at(saved, &areas, main, frame) {
+        system::place_window(w.hwnd()?.0, place);
+        if place.maximized {
+            w.maximize()?;
+        }
+    }
+    Ok(())
+}
+
+/// Pencere gizliyken ekranı çıkarıldıysa, küçüldüyse ya da ölçeği değiştiyse yeniden sığdırır.
 #[cfg(windows)]
 fn keep_on_screen(app: &AppHandle, w: &WebviewWindow) {
-    let (Some(place), Ok(screens)) = (core_of(app).and_then(|c| c.settings().window), screens(w)) else { return };
-    if !screens.is_empty() && place.fit(&screens).is_none() {
-        let _ = w.center();
+    let (Some(place), Ok((areas, main)), Ok(hwnd)) = (core_of(app).and_then(|c| c.settings().window), screens(w), w.hwnd()) else { return };
+    if window::open_at(Some(place), &areas, main, window::Frame::default()).is_some_and(|p| p != place) {
+        system::cloak(hwnd.0, true);
+        // Büyütülmüş pencerenin kenar payı ölçülemez.
+        let fitted = w.unmaximize().and_then(|()| fit_window(w, Some(place)));
+        system::cloak(hwnd.0, false);
+        if let Err(e) = fitted {
+            eprintln!("cannot place the window: {e}");
+        }
     }
 }
 
@@ -700,8 +740,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<()> {
     // klasöründen ayrı tut: aynı klasör farklı seçeneklerle aynı anda açılamaz.
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
         .title("Stippla Studio")
-        .inner_size(1180.0, 760.0)
-        .min_inner_size(880.0, 560.0)
+        .inner_size(window::NORMAL.0, window::NORMAL.1)
         .additional_browser_args(BROWSER_ARGS)
         .decorations(false)
         .visible(false)
@@ -713,11 +752,9 @@ fn create_window(app: &AppHandle) -> tauri::Result<()> {
     {
         system::set_icons(window.hwnd()?.0);
         system::cloak(window.hwnd()?.0, true);
-        if let Some(place) = place.and_then(|p| screens(&window).ok().and_then(|s| p.fit(&s))) {
-            system::place_window(window.hwnd()?.0, place);
-            if place.maximized {
-                window.maximize()?;
-            }
+        // Görünmezken yerleşir: açılışta ölçü değişmez, boş çerçeve görünmez.
+        if let Err(e) = fit_window(&window, place) {
+            eprintln!("cannot place the window: {e}");
         }
         window.show()?;
     }

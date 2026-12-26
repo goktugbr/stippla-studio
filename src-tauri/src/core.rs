@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -35,26 +35,6 @@ pub struct Place {
     pub height: i32,
     #[serde(default)]
     pub maximized: bool,
-}
-
-impl Place {
-    /// Pencereyi açılabileceği yere sığdırır. `screens`: ekranların (x, y, genişlik, yükseklik) çalışma alanları.
-    /// Başlık çubuğu hiçbir ekranda tutulamıyorsa (ekran çıkarılmış) `None` döner.
-    pub fn fit(self, screens: &[(i32, i32, i32, i32)]) -> Option<Self> {
-        const BAR: i32 = 38;
-        const GRIP: i32 = 120;
-        let overlap = |s: &(i32, i32, i32, i32)| {
-            let w = (self.x + self.width).min(s.0 + s.2) - self.x.max(s.0);
-            let h = (self.y + BAR).min(s.1 + s.3) - self.y.max(s.1);
-            if h >= BAR / 2 { w } else { 0 }
-        };
-        let (x, y, w, h) = *screens.iter().max_by_key(|s| overlap(s)).filter(|s| overlap(s) >= GRIP)?;
-        let (width, height) = (self.width.min(w), self.height.min(h));
-        // Yalnızca ekrana sığmayan ölçü değişir; kenardan taşırılmış pencere olduğu yerde kalır.
-        let x = if width < self.width { x } else { self.x };
-        let y = if height < self.height { y } else { self.y };
-        Some(Self { x, y, width, height, ..self })
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -174,6 +154,8 @@ pub struct Core {
     settings: Mutex<Settings>,
     store: Mutex<Store>,
     controls: Mutex<HashMap<u64, Arc<Control>>>,
+    /// Bu açılışta verilen son iş numarası.
+    last_job: AtomicU64,
     probe: Mutex<Probe>,
     /// Pencere gizli: düzenli ölçüm yapılmaz.
     idle: AtomicBool,
@@ -335,6 +317,7 @@ impl Core {
             settings: Mutex::new(settings),
             store: Mutex::new(store),
             controls: Mutex::default(),
+            last_job: AtomicU64::new(0),
             probe: Mutex::default(),
             idle: AtomicBool::new(false),
             packages: Mutex::default(),
@@ -794,7 +777,8 @@ impl Core {
                 let app = catalog.apps.iter().find(|a| a.id == j.target);
                 Job { title: app.map_or_else(|| j.title.clone(), |a| a.name.clone()), ..j.clone() }
             }).collect::<Vec<_>>(),
-            "last_check": store.last_check,
+            // İlk ekran da yayınlara bakar.
+            "last_check": store.last_check.max(lock(&self.online).looked()),
             "warnings": warnings.iter().map(|(name, error)| json!({ "name": name, "error": error })).collect::<Vec<_>>(),
         })
     }
@@ -1030,7 +1014,9 @@ impl Core {
         let download = addon.is_some() && action != Action::Remove;
         // Aynı hedefin eski, bitmemiş kaydının yerine yenisi geçer.
         store.jobs.retain(|j| j.target != target || j.status == Status::Done);
-        let id = store.jobs.iter().map(|j| j.id).max().unwrap_or(0) + 1;
+        // Vazgeçilen işin numarası sırada kalmış olabilir; yeniden kullanılmaz.
+        let id = store.jobs.iter().map(|j| j.id).max().unwrap_or(0).max(self.last_job.load(Ordering::SeqCst)) + 1;
+        self.last_job.store(id, Ordering::SeqCst);
         store.jobs.insert(
             0,
             Job {
@@ -1070,7 +1056,9 @@ impl Core {
         if !job.download || !job.status.active() {
             return Err(say!("e_no_pause"));
         }
-        if let Some(c) = lock(&self.controls).get(&id) {
+        if self.leave_queue(id, Status::Paused) {
+            self.finish(id, Status::Paused, String::new());
+        } else if let Some(c) = lock(&self.controls).get(&id) {
             c.pause();
         }
         Ok(())
@@ -1095,12 +1083,15 @@ impl Core {
             if !job.can_cancel {
                 return Err(say!("e_no_cancel"));
             }
-            if let Some(c) = lock(&self.controls).get(&id) {
-                c.cancel();
+            // Sıradaki iş hiç başlamadan biter. Sıradan alan iş parçacığı da durumu aynı kilitle değiştirir.
+            if !self.leave_queue(id, Status::Cancelled) {
+                if let Some(c) = lock(&self.controls).get(&id) {
+                    c.cancel();
+                }
+                return Ok(());
             }
-            return Ok(());
         }
-        // Duraklatılmış ya da başarısız indirme: yarım dosyaları temizle.
+        // Sıradaki, duraklatılmış ya da başarısız indirme: yarım dosyaları temizle.
         if job.download && job.status != Status::Done {
             self.discard_parts(&job.target);
         }
@@ -1137,6 +1128,13 @@ impl Core {
         self.emit_job(id);
     }
 
+    /// Hâlâ sıradaysa durumunu değiştirir.
+    fn leave_queue(&self, id: u64, status: Status) -> bool {
+        let mut store = lock(&self.store);
+        let job = store.jobs.iter_mut().find(|j| j.id == id && j.status == Status::Queued);
+        job.map(|j| j.status = status).is_some()
+    }
+
     fn emit_job(&self, id: u64) {
         if let Some(job) = self.job(id) {
             (self.emit)("job", json!(job));
@@ -1162,11 +1160,12 @@ impl Core {
 
     fn run_job(&self, id: u64) {
         let (Some(job), Some(control)) = (self.job(id), lock(&self.controls).get(&id).cloned()) else { return };
+        // Sıradayken vazgeçilen iş çoktan bitti.
+        if control.check().is_ok() && !self.leave_queue(id, Status::Running) {
+            return;
+        }
         let result = control.check().and_then(|()| {
-            self.update_job(id, |j| {
-                j.status = Status::Running;
-                j.step = say!("step_preparing");
-            });
+            self.update_job(id, |j| j.step = say!("step_preparing"));
             self.perform(&job, &control)
         });
         match result {
@@ -1813,6 +1812,114 @@ pub(crate) mod tests {
         (core, fake)
     }
 
+    /// Sıradaki iş ve bağlantısı donmuş iş vazgeçilince hemen biter.
+    #[test]
+    fn cancelling_does_not_wait() {
+        let (core, fake) = with_online("cancel-now");
+        let (trace, vertex) = (vec![7; 400_000], b"x".to_vec());
+        fake.release("trace", &release_of("trace", "Stippla Trace", "Stippla-Trace-setup.exe", "1.2", 0, &trace).1);
+        fake.release("vertex", &release_of("vertex", "Stippla Vertex", "Stippla-Vertex-setup.exe", "1.0", 0, &vertex).1);
+        core.check_updates();
+        let url = |id: &str| match lock(&core.online).find(id).unwrap().source.clone() {
+            packages::Source::Online(url) => url,
+            _ => unreachable!(),
+        };
+        fake.put(&url("trace"), online::tests::Answer::Stall(trace, 150_000));
+        let running = core.start_job("trace", Action::Install).unwrap();
+        while core.job(running).unwrap().total == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        let queued = core.start_job("vertex", Action::Install).unwrap();
+        let status = |id| core.job(id).unwrap().status;
+        assert_eq!((status(running), status(queued)), (Status::Running, Status::Queued));
+        core.cancel_job(queued).unwrap();
+        assert_eq!((status(running), status(queued)), (Status::Running, Status::Cancelled));
+        // Aynı uygulama yeniden istenince yeni bir iştir; sırada kalan eski kayıt onu etkilemez.
+        let again = core.start_job("vertex", Action::Install).unwrap();
+        assert!(again > queued);
+        assert_eq!(status(again), Status::Queued);
+        let begin = Instant::now();
+        core.cancel_job(running).unwrap();
+        assert_eq!(wait(&core, running).status, Status::Cancelled);
+        assert!(begin.elapsed() < Duration::from_secs(1), "{:?}", begin.elapsed());
+        let left: Vec<_> = fs::read_dir(core.home.join("cache/packages")).into_iter().flatten().flatten().map(|e| e.file_name()).filter(|n| n.to_string_lossy().contains("Trace")).collect();
+        assert!(left.is_empty(), "{left:?}");
+        // Dosyası yayında olmadığı için başarısız olur, vazgeçilmiş sayılmaz.
+        assert_eq!(wait(&core, again).status, Status::Failed);
+    }
+
+    /// Sıradaki eklenti hemen duraklar, yarım dosyası kalır; sürdürülünce sırası gelince iner.
+    #[test]
+    fn pausing_in_the_queue_does_not_wait() {
+        let core = core("pause-queued");
+        small_pack(&core);
+        // Bağlantıyı kabul eder ama hiç yanıt vermez: ilk iş donar.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let file = core.root.join("Retouch/stippla-app.json");
+        let text = fs::read_to_string(&file).unwrap().replace("127.0.0.1:1/", &format!("{}/", silent.local_addr().unwrap()));
+        fs::write(&file, text).unwrap();
+        let part = core.root.join("Models/vae/shared.part");
+        fs::write(&part, "xy").unwrap();
+        let status = |id| core.job(id).unwrap().status;
+        let until = |id, s| {
+            let begin = Instant::now();
+            while status(id) != s {
+                assert!(begin.elapsed() < Duration::from_secs(5), "{:?}", status(id));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let first = core.start_job("a", Action::Install).unwrap();
+        until(first, Status::Running);
+        let second = core.start_job("b", Action::Install).unwrap();
+        // İki kez: sırada kalan eski kayıtlar işi yeniden başlatmaz.
+        for _ in 0..2 {
+            assert_eq!(status(second), Status::Queued);
+            core.pause_job(second).unwrap();
+            assert_eq!((status(first), status(second), part.exists()), (Status::Running, Status::Paused, true));
+            core.resume_job(second).unwrap();
+        }
+        core.pause_job(second).unwrap();
+        core.pause_job(first).unwrap();
+        until(first, Status::Paused);
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!((status(second), part.exists()), (Status::Paused, true));
+        core.resume_job(second).unwrap();
+        until(second, Status::Running);
+        core.cancel_job(second).unwrap();
+        until(second, Status::Cancelled);
+        assert!(!part.exists());
+    }
+
+    /// İlk ekranın bakışı da son denetimdir; hiçbir şey bulunamadıysa denetlenmiş sayılmaz.
+    #[test]
+    fn the_first_look_counts_as_a_check() {
+        let (core, fake) = with_online("first-look");
+        assert_eq!(core.snapshot()["last_check"], 0);
+        core.use_online(Online::default().refresh(&core.net, now()));
+        assert_eq!(core.snapshot()["last_check"], 0);
+        fake.release("vertex", &release_of("vertex", "Stippla Vertex", "Stippla-Vertex-setup.exe", "1.0", 0, b"x").1);
+        let begin = now();
+        core.use_online(Online::default().refresh(&core.net, begin));
+        assert_eq!(core.snapshot()["last_check"], begin);
+    }
+
+    /// Studio'nun yayındaki kendisi: bu sürümden yeniyse bulunur ve denetlenerek iner. Kurulum çalıştırılmaz.
+    #[test]
+    #[ignore]
+    fn the_real_studio_update_is_found() {
+        let core = core("real-own-update");
+        *core.net.via.lock().unwrap() = Some("https:/".into());
+        *lock(&core.fake_installed) = Some(BTreeMap::new());
+        println!("errors {:?}", core.check_updates());
+        println!("{} finds {}", crate::VERSION, core.snapshot()["own_update"]);
+        if let Some(Setup::Package(p)) = core.own_update() {
+            let dest = core.home.join("cache/packages").join(&p.name);
+            packages::collect(&core.net, &p, &dest, &Control::default(), |_| {}).unwrap();
+            println!("{} {} {} {}", p.version, p.name, fs::metadata(&dest).unwrap().len(), p.sha256);
+        }
+    }
+
     #[test]
     fn apps_come_from_their_releases() {
         let (core, fake) = with_online("online-apps");
@@ -2272,26 +2379,6 @@ pub(crate) mod tests {
         assert!(!running("krita.exe", Some(core.root.join("Retouch2/krita.exe"))));
         assert!(!running("krita.exe", None));
         assert!(!running("ffmpeg.exe", Some(bin.join("ffmpeg.exe"))));
-    }
-
-    #[test]
-    fn window_returns_to_a_visible_place() {
-        // Ortada 2560x1600 ana ekran, solda dik 1080x1920, sağda 1920x1080.
-        let screens = [(0, 0, 2560, 1528), (-1080, 0, 1080, 1872), (2560, 0, 1920, 1032)];
-        let place = |x, y, width, height| Place { x, y, width, height, maximized: false };
-        let left = place(-1060, 200, 1040, 760);
-        assert_eq!(left.fit(&screens), Some(left));
-        // Sol ekran çıkarılmış: varsayılan yer kullanılır.
-        assert_eq!(left.fit(&screens[..1]), None);
-        // Dik ekrana sığmayan pencere daraltılır ve o ekranda kalır.
-        assert_eq!(place(-1080, 100, 1180, 760).fit(&screens), Some(place(-1080, 100, 1080, 760)));
-        // Kenardan taşan ama tutulabilen pencere yerinde kalır.
-        assert_eq!(place(2300, 900, 900, 700).fit(&screens), Some(place(2300, 900, 900, 700)));
-        // Başlık çubuğu ekranın altında ya da üstünde kalmışsa tutulamaz.
-        assert_eq!(place(100, 1520, 900, 700).fit(&screens), None);
-        assert_eq!(place(100, -300, 900, 700).fit(&screens), None);
-        assert_eq!(left.fit(&[]), None);
-        assert!(Place { maximized: true, ..left }.fit(&screens).unwrap().maximized);
     }
 
     #[test]

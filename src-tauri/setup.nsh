@@ -26,8 +26,24 @@ FunctionEnd
 !macroend
 
 ; Kök klasörün yeri kalır: uygulamalar ve dosyalar yerindedir, yeniden kurulumda bulunurlar.
+; Güncelleme dışında tarayıcı önbelleği ve kurulum dosyasının kendi kaydı silinir. Önbellek kapanan sayfanın elinde
+; birkaç saniye daha kalabilir; o sürede silinemeyen dosya bırakılır.
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\${PRODUCTNAME}" "Packages"
+    DeleteRegKey HKCU "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty HKCU "${MANUKEY}"
+    ReadRegStr $R0 HKCU "Software\${PRODUCTNAME}" "Root"
+    ${For} $R1 1 10
+      RMDir /r "$LOCALAPPDATA\${BUNDLEID}"
+      ${If} $R0 != ""
+        RMDir /r "$R0\Launcher\cache\webview"
+      ${EndIf}
+      ${IfNot} ${FileExists} "$LOCALAPPDATA\${BUNDLEID}\*.*"
+      ${AndIfNot} ${FileExists} "$R0\Launcher\cache\webview\*.*"
+        ${ExitFor}
+      ${EndIf}
+      Sleep 300
+    ${Next}
   ${EndIf}
 !macroend
