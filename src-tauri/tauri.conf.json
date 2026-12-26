@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Stippla Studio",
+  "mainBinaryName": "Stippla Studio",
+  "identifier": "com.stippla.studio",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"],
+    "license": "GPL-3.0-or-later",
+    "publisher": "Stippla",
+    "resources": { "../ui/licences/*.txt": "licences/" },
+    "windows": { "nsis": { "installMode": "currentUser", "startMenuFolder": "Stippla Studio", "installerIcon": "icons/icon.ico", "installerHooks": "setup.nsh", "languages": ["English", "Turkish", "German"] } }
+  }
+}

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stippla Studio</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="create.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body hidden>
+  <nav class="rail" data-i18n-label="nav_label">
+    <div class="brand" data-tauri-drag-region><img src="tiles/st.png" alt="" width="36" height="36"><strong>Stippla Studio</strong></div>
+    <div id="nav"></div>
+    <div class="rail-foot">
+      <div id="theme"></div>
+      <div id="disk"></div>
+      <span id="version"></span>
+    </div>
+  </nav>
+  <header class="titlebar" data-tauri-drag-region>
+    <button class="wc" data-window="minimize" data-i18n-label="window_minimise"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9"/></svg></button>
+    <button class="wc" data-window="toggleMaximize" data-i18n-label="window_maximise"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="1.2"/></svg></button>
+    <button class="wc close" data-window="close" data-i18n-label="window_close"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9M10.5 1.5l-9 9"/></svg></button>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <div id="toasts" role="status" aria-live="polite"></div>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2></h2>
+      <p></p>
+      <div class="actions">
+        <button class="btn" value="no" data-i18n="dialog_cancel"></button>
+        <button class="btn danger" value="yes"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="reader">
+    <form method="dialog">
+      <h2></h2>
+      <pre tabindex="0"></pre>
+      <div class="actions"><button class="btn" value="close" data-i18n="close"></button></div>
+    </form>
+  </dialog>
+</body>
+</html>

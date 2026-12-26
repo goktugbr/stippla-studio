@@ -1,0 +1,200 @@
+{
+  "ignored": ["cad"],
+  "schema": 1,
+  "apps": [
+    {
+      "id": "folio", "name": "Stippla Folio", "tile": "fo", "tagline": { "en": "PDF editor", "tr": "PDF düzenleyici", "de": "PDF-Editor" },
+      "description": { "en": "Open, edit, sign, merge, scan and measure PDFs.", "tr": "PDF aç, düzenle, imzala, birleştir, tara ve ölç.", "de": "PDFs öffnen, bearbeiten, signieren, zusammenfügen, scannen und messen." },
+      "license": "LGPL-3.0", "website": "https://github.com/OpenAEC-Foundation/open-pdf-studio",
+      "credits": [
+        { "name": "Open PDF Studio", "license": "LGPL-3.0-or-later", "website": "https://github.com/OpenAEC-Foundation/open-pdf-studio" }
+      ],
+      "install": {
+        "type": "nsis",
+        "builds": "Folio-builds",
+        "pattern": "^Stippla Folio_(\\d+(?:\\.\\d+)+)_x64-setup(?:-(\\d+))?\\.exe$",
+        "product": "Stippla Folio",
+        "target": "Apps/Folio"
+      }
+    },
+    {
+      "id": "retouch", "name": "Stippla Retouch", "tile": "rt", "tagline": { "en": "Image editor", "tr": "Görüntü düzenleyici", "de": "Bildbearbeitung" },
+      "description": { "en": "Layers, masks and {ai_fill}: select with the lasso and type.", "tr": "Katmanlar, maskeler ve {ai_fill}: kementle seç, istediğini yaz.", "de": "Ebenen, Masken und „{ai_fill}“: mit dem Lasso auswählen und beschreiben." },
+      "license": "GPL-3.0", "website": "https://krita.org",
+      "credits": [
+        { "name": "Krita", "license": "GPL-3.0-or-later", "website": "https://krita.org" },
+        { "name": "Generative AI for Krita", "license": "GPL-3.0", "website": "https://github.com/Acly/krita-ai-diffusion" },
+        { "name": "Krita Vision Tools (krita_vision_tools)", "license": "GPL-3.0", "website": "https://github.com/Acly/krita-vision-tools" }
+      ],
+      "note": {
+        "en": "The AI tools need ComfyUI and a suitable NVIDIA graphics card. Painting works without them.",
+        "tr": "Yapay zekâ araçları için ComfyUI ve uygun bir NVIDIA ekran kartı gerekir. Boyama onlarsız da çalışır.",
+        "de": "Die KI-Werkzeuge brauchen ComfyUI und eine passende NVIDIA-Grafikkarte. Malen geht auch ohne."
+      },
+      "first_start": {
+        "en": "The first start can take up to 3 minutes, later ones about 10 seconds.",
+        "tr": "İlk açılış 3 dakikayı bulabilir, sonrakiler yaklaşık 10 saniye sürer.",
+        "de": "Der erste Start kann bis zu 3 Minuten dauern, spätere etwa 10 Sekunden."
+      },
+      "remove_text": {
+        "en": "The app will be removed, together with brushes and presets you added in it. Your pictures stay in place.",
+        "tr": "Uygulama, içine eklediğin fırçalar ve hazır ayarlarla birlikte kaldırılacak. Resimlerin yerinde kalır.",
+        "de": "Die App wird entfernt, zusammen mit Pinseln und Vorgaben, die du darin hinzugefügt hast. Deine Bilder bleiben erhalten."
+      },
+      "install": {
+        "type": "script",
+        "script": "Retouch/scripts/setup.ps1",
+        "steps": 6,
+        "exe": "Retouch/app/krita/bin/StipplaRetouch.exe",
+        "other_exes": ["Retouch/app/krita/bin/krita.exe"],
+        "args": ["--nosplash"],
+        "workdir": "Retouch",
+        "version_file": "Retouch/src/pykrita/stippla_retouch/__init__.py",
+        "remove": [
+          "Retouch/app", "Retouch/profile", "Retouch/_downloads", "Retouch/config", "Retouch/docs", "Retouch/logs", "Retouch/scripts", "Retouch/src",
+          "Retouch/LICENSE", "Retouch/NOTICE.md", "Retouch/README.md", "Retouch/VERSION"
+        ],
+        "uninstall": "Retouch/scripts/uninstall.ps1",
+        "package": "^StipplaRetouch-(\\d+(?:\\.\\d+)+)-offline\\.zip$",
+        "space": 1800000000,
+        "components": [
+          { "id": "krita", "name": { "en": "Image engine", "tr": "Görüntü motoru", "de": "Bild-Engine" },
+            "update_text": { "en": "New version of the image engine", "tr": "Görüntü motorunun yeni sürümü", "de": "Neue Version der Bild-Engine" }, "stamp": "Retouch/app/krita/.stippla-version", "param": "KritaVersion", "sha_param": "KritaSha256", "source": "kde-krita" },
+          { "id": "ai-diffusion", "name": { "en": "AI tools", "tr": "Yapay zekâ araçları", "de": "KI-Werkzeuge" },
+            "update_text": { "en": "New version of the AI tools", "tr": "Yapay zekâ araçlarının yeni sürümü", "de": "Neue Version der KI-Werkzeuge" }, "stamp": "Retouch/profile/resources/pykrita/ai_diffusion/.stippla-version", "param": "AiVersion", "source": "github:Acly/krita-ai-diffusion" },
+          { "id": "vision-tools", "name": { "en": "Object selection", "tr": "Nesne seçimi", "de": "Objektauswahl" }, "stamp": "Retouch/profile/resources/pykrita/vision_tools/.stippla-version" }
+        ]
+      }
+    },
+    {
+      "id": "trace", "name": "Stippla Trace", "tile": "tr", "tagline": { "en": "Sketch over plans and photos", "tr": "Plan ve fotoğraf üstüne eskiz", "de": "Skizzieren über Plänen und Fotos" },
+      "description": { "en": "Draw on layers of tracing paper over plans and photos.", "tr": "Plan ve fotoğrafların üstüne eskiz kâğıdı katmanlarında çiz.", "de": "Auf Transparentpapier-Ebenen über Plänen und Fotos zeichnen." },
+      "license": "GPL-3.0",
+      "remove_text": { "en": "The app will be removed. Your drawings and settings are kept.", "tr": "Uygulama kaldırılır. Çizimlerin ve ayarların silinmez.", "de": "Die App wird entfernt. Deine Zeichnungen und Einstellungen bleiben erhalten." },
+      "install": {
+        "type": "nsis",
+        "builds": "Trace-builds",
+        "pattern": "^Stippla Trace_(\\d+(?:\\.\\d+)+)_x64-setup(?:-(\\d+))?\\.exe$",
+        "product": "Stippla Trace",
+        "target": "Apps/Trace"
+      }
+    },
+    {
+      "id": "vertex", "name": "Stippla Vertex", "tile": "vx", "tagline": { "en": "Vector drawing", "tr": "Vektör çizim", "de": "Vektorgrafik" },
+      "description": { "en": "Logos, drawings and vector graphics.", "tr": "Logo, çizim ve vektör grafikler.", "de": "Logos, Zeichnungen und Vektorgrafiken." },
+      "license": "GPL-3.0",
+      "install": {
+        "type": "nsis",
+        "builds": "Vertex-builds",
+        "pattern": "^Stippla Vertex_(\\d+(?:\\.\\d+)+)_x64-setup(?:-(\\d+))?\\.exe$",
+        "product": "Stippla Vertex",
+        "target": "Apps/Vertex"
+      }
+    },
+    {
+      "id": "spread", "name": "Stippla Spread", "tile": "sp", "tagline": { "en": "Page layout for boards, reports and brochures", "tr": "Pafta, rapor ve broşür için sayfa düzeni", "de": "Seitenlayout für Poster, Berichte und Broschüren" },
+      "description": { "en": "Layout for magazines, booklets and drawing sheets.", "tr": "Dergi, kitapçık ve pafta düzeni.", "de": "Layout für Magazine, Broschüren und Planblätter." },
+      "license": "GPL-3.0",
+      "install": {
+        "type": "nsis",
+        "builds": "Spread-builds",
+        "pattern": "^Stippla Spread_(\\d+(?:\\.\\d+)+)_x64-setup(?:-(\\d+))?\\.exe$",
+        "product": "Stippla Spread",
+        "target": "Apps/Spread"
+      }
+    },
+    {
+      "id": "matter", "name": "Stippla Matter", "tile": "ma", "tagline": { "en": "Materials, 3D painting and rendering", "tr": "Malzeme, 3D boyama ve render", "de": "Materialien, 3D-Malen und Rendern" },
+      "description": { "en": "Make materials, paint 3D models and render scenes.", "tr": "Malzeme üret, 3D modelleri boya ve sahneleri render et.", "de": "Materialien erstellen, 3D-Modelle bemalen und Szenen rendern." },
+      "license": "GPL-3.0",
+      "install": {
+        "type": "nsis",
+        "builds": "Matter-builds",
+        "pattern": "^Stippla Matter_(\\d+(?:\\.\\d+)+)_x64-setup(?:-(\\d+))?\\.exe$",
+        "product": "Stippla Matter",
+        "target": "Apps/Matter"
+      }
+    }
+  ],
+  "addons": [
+    {
+      "id": "qwen-edit-2509", "app": "retouch", "also": ["matter"], "kind": "ai", "name": { "en": "Edit with instructions (Qwen Image Edit 2509)", "tr": "Talimatla Düzenle (Qwen Image Edit 2509)", "de": "Mit Anweisungen bearbeiten (Qwen Image Edit 2509)" },
+      "description": { "en": "Changes the selected area the way you describe. Best results, large download.", "tr": "Seçtiğin alanı yazdığın talimata göre değiştirir. En iyi sonuç, büyük indirme.", "de": "Ändert den ausgewählten Bereich nach deiner Anweisung. Bestes Ergebnis, großer Download." },
+      "license": "Apache-2.0", "website": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI", "location": "models",
+      "files": [
+        { "dir": "diffusion_models", "name": "qwen_image_edit_2509_int8_convrot.safetensors", "size": 20499083752, "sha256": "638402843782296122f42f2ff557a63a9535c4fbc3f6978308042c8d0f4012b4", "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2509_int8_convrot.safetensors" },
+        { "dir": "text_encoders", "name": "qwen_2.5_vl_7b_fp8_scaled.safetensors", "size": 9384670680, "sha256": "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4", "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors" },
+        { "dir": "vae", "name": "qwen_image_vae.safetensors", "size": 253806246, "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f", "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/vae/qwen_image_vae.safetensors" },
+        { "dir": "loras", "name": "Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors", "size": 849608296, "sha256": "2a32ce938ec71db2b49a817b4844ae86995569518dea56ee0ddc209cbe8e1377", "url": "https://huggingface.co/lightx2v/Qwen-Image-Lightning/resolve/main/Qwen-Image-Edit-2509/Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors" }
+      ]
+    },
+    {
+      "id": "realvisxl", "app": "retouch", "kind": "ai", "name": { "en": "Photo fill (RealVisXL)", "tr": "Fotoğraf Dolgu (RealVisXL)", "de": "Foto-Füllung (RealVisXL)" },
+      "description": { "en": "Realistic photo model for {ai_fill} and {smart_remove}.", "tr": "{ai_fill} ve {smart_remove} için gerçekçi fotoğraf modeli.", "de": "Realistisches Fotomodell für „{ai_fill}“ und „{smart_remove}“." },
+      "license": "OpenRAIL++", "website": "https://huggingface.co/SG161222/RealVisXL_V5.0", "location": "models",
+      "files": [
+        { "dir": "checkpoints", "name": "RealVisXL_V5.0_fp16.safetensors", "size": 6938065488, "sha256": "6a35a7855770ae9820a3c931d4964c3817b6d9e3c6f9c4dabb5b3a94e5643b80", "url": "https://huggingface.co/SG161222/RealVisXL_V5.0/resolve/main/RealVisXL_V5.0_fp16.safetensors" }
+      ]
+    },
+    {
+      "id": "retouch-base", "app": "retouch", "kind": "ai", "name": { "en": "Core fill files", "tr": "Temel Dolgu Dosyaları", "de": "Basisdateien zum Füllen" },
+      "description": { "en": "Helper models needed for {ai_fill} and {smart_remove}. Install together with Photo fill.", "tr": "{ai_fill} ve {smart_remove} için gereken yardımcı modeller. Fotoğraf Dolgu ile birlikte kur.", "de": "Hilfsmodelle für „{ai_fill}“ und „{smart_remove}“. Zusammen mit der Foto-Füllung installieren." },
+      "license": { "en": "license varies by file", "tr": "Her dosyanın lisansı ayrı", "de": "Lizenz je nach Datei" }, "website": "https://github.com/Acly/krita-ai-diffusion", "location": "models",
+      "files": [
+        { "dir": "clip_vision", "name": "clip-vision_vit-h.safetensors", "size": 2528373448, "sha256": "6ca9667da1ca9e0b0f75e46bb030f7e011f44f86cbfb8d5a36590fcd7507b030", "url": "https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors" },
+        { "dir": "upscale_models", "name": "2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors", "size": 14769608, "sha256": "0545ce2d2a3f3d2d9586e8971825c90722a419e01a831ef78d087d2f749aa02e", "url": "https://huggingface.co/Acly/PLKSR/resolve/main/2x_DF2K_Redux_RealPLKSRLayerNorm_450k_fp16.safetensors" },
+        { "dir": "upscale_models", "name": "4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors", "size": 14811152, "sha256": "0ae3482880fa0116dc1c0b4b266878d5bcc27399ca8e0b9977062e2b981b79f4", "url": "https://huggingface.co/Acly/PLKSR/resolve/main/4x_DF2K_Redux_RealPLKSRLayerNorm_50k_fp16.safetensors" },
+        { "dir": "ipadapter", "name": "ip-adapter_sdxl_vit-h.safetensors", "size": 698391064, "sha256": "ebf05d918348aec7abb02a5e9ecef77e0aaea6914a5c4ea13f50d45eb1681831", "url": "https://huggingface.co/h94/IP-Adapter/resolve/main/sdxl_models/ip-adapter_sdxl_vit-h.safetensors" },
+        { "dir": "loras", "name": "Hyper-SDXL-8steps-CFG-lora.safetensors", "size": 787359648, "sha256": "55b51334c85061afff5eff7c550b61963c8b8607a5868bbe4f26db49374719b1", "url": "https://huggingface.co/ByteDance/Hyper-SD/resolve/main/Hyper-SDXL-8steps-CFG-lora.safetensors" },
+        { "dir": "inpaint", "name": "fooocus_inpaint_head.pth", "size": 52602, "sha256": "32f7f838e0c6d8f13437ba8411e77a4688d77a2e34df8857e4ef4d51f6b97692", "url": "https://huggingface.co/lllyasviel/fooocus_inpaint/resolve/main/fooocus_inpaint_head.pth" },
+        { "dir": "inpaint", "name": "inpaint_v26.fooocus.patch", "size": 1323362033, "sha256": "f8657a025104e22d70f9c060635d8e8c2196f433871a2f68dc40abd2171f0d59", "url": "https://huggingface.co/lllyasviel/fooocus_inpaint/resolve/main/inpaint_v26.fooocus.patch" },
+        { "dir": "inpaint", "name": "MAT_Places512_G_fp16.safetensors", "size": 125280278, "sha256": "309dd6ce6e04034dc4b6b15c7bd2a4844d158e03eb2a139e0eca6b366e40c0de", "url": "https://huggingface.co/Acly/MAT/resolve/main/MAT_Places512_G_fp16.safetensors" }
+      ]
+    },
+    {
+      "id": "flux2-klein-4b", "app": "retouch", "kind": "ai", "name": { "en": "Quick fill and edit (FLUX.2 klein 4B)", "tr": "Hızlı Dolgu ve Düzenleme (FLUX.2 klein 4B)", "de": "Schnelles Füllen und Bearbeiten (FLUX.2 klein 4B)" },
+      "description": { "en": "A smaller, faster model for both filling and editing with instructions.", "tr": "Daha küçük ve hızlı model; hem dolgu hem talimatla düzenleme yapar.", "de": "Kleineres, schnelleres Modell zum Füllen und zum Bearbeiten mit Anweisungen." },
+      "license": "Apache-2.0", "website": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8", "location": "models",
+      "files": [
+        { "dir": "diffusion_models", "name": "flux-2-klein-4b-fp8.safetensors", "size": 4070624520, "sha256": "97ed34fe0567e436200f2faee3939b88f2b5d99f8af2a4dc16532c4245c0ccb6", "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8/resolve/main/flux-2-klein-4b-fp8.safetensors" },
+        { "dir": "text_encoders", "name": "Qwen3-4B-Q4_K_M.gguf", "size": 2497281312, "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a", "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf" },
+        { "dir": "vae", "name": "flux2-vae.safetensors", "size": 336211292, "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3", "url": "https://huggingface.co/Comfy-Org/vae-text-encorder-for-flux-klein-4b/resolve/main/split_files/vae/flux2-vae.safetensors" },
+        { "dir": "loras", "name": "flux-2-klein-4B-outpaint-lora.safetensors", "size": 76038936, "sha256": "b8a5142b40f2e24aa1f5cfd0710323188836f49ea70b15b5f85b1e364316bc5b", "url": "https://huggingface.co/fal/flux-2-klein-4B-outpaint-lora/resolve/main/LyNiaZ53Tudg0J6sT8Xbx_pytorch_lora_weights_comfy_converted.safetensors" }
+      ]
+    },
+    {
+      "id": "birefnet", "app": "retouch", "kind": "ai", "name": { "en": "Remove background (BiRefNet)", "tr": "Arka planı kaldırma (BiRefNet)", "de": "Hintergrund entfernen (BiRefNet)" },
+      "description": { "en": "Cuts the subject out of a photo on the Create page.", "tr": "Oluştur sayfasında fotoğraftaki konuyu arka plandan ayırır.", "de": "Stellt auf der Seite „Erstellen“ das Motiv eines Fotos frei." },
+      "license": "MIT", "website": "https://huggingface.co/Comfy-Org/BiRefNet", "location": "models",
+      "files": [
+        { "dir": "background_removal", "name": "birefnet.safetensors", "size": 444473596, "sha256": "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154", "url": "https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors" }
+      ]
+    },
+    {
+      "id": "comfy-tatami", "app": "matter", "comfy": "0.49", "kind": "ai", "name": { "en": "Material maps (Comfy Tatami)", "tr": "Malzeme haritaları (Comfy Tatami)", "de": "Materialkarten (Comfy Tatami)" },
+      "description": { "en": "Turns an image into color, normal, height, roughness and ambient occlusion maps. Works together with “Edit with instructions”. Needs ComfyUI 0.49 or later and an NVIDIA graphics card.", "tr": "Bir görselden renk, normal, yükseklik, pürüzlülük ve ortam gölgesi haritaları çıkarır. “Talimatla Düzenle” ile birlikte çalışır. ComfyUI 0.49 veya üstü ve NVIDIA ekran kartı gerekir.", "de": "Erzeugt aus einem Bild Karten für Farbe, Normalen, Höhe, Rauheit und Umgebungsverdeckung. Arbeitet mit „Mit Anweisungen bearbeiten“ zusammen. Benötigt ComfyUI 0.49 oder neuer und eine NVIDIA-Grafikkarte." },
+      "license": "Apache-2.0", "website": "https://huggingface.co/Comfy-Org/Comfy-Tatami", "location": "models",
+      "files": [
+        { "dir": "loras", "name": "comfy_tatami_basecolor.safetensors", "size": 1703764632, "sha256": "fb97e312b490a2e073da00caaa06e5d188870d07ca9525c8b793ffd75b84696b", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/loras/comfy_tatami_basecolor.safetensors" },
+        { "dir": "loras", "name": "comfy_tatami_normal.safetensors", "size": 1703764632, "sha256": "abf70eb210157341aa0fb68da64f84e589fa51c8a7b2e23bab519998f5e60a67", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/loras/comfy_tatami_normal.safetensors" },
+        { "dir": "loras", "name": "comfy_tatami_height.safetensors", "size": 1703764632, "sha256": "f609663cd0172cd1a3afdaa8298edde8880d8eaad81603a9cf468bc917a3005d", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/loras/comfy_tatami_height.safetensors" },
+        { "dir": "loras", "name": "comfy_tatami_roughness.safetensors", "size": 1703764632, "sha256": "f77284ce4e47e8c75f8514667d76ff1974cde3435673188e3930834587c0beaa", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/loras/comfy_tatami_roughness.safetensors" },
+        { "dir": "loras", "name": "comfy_tatami_ao.safetensors", "size": 1703764632, "sha256": "42da1fdc5b1a8532a60c9558a0e2276f78362e2576257588ea64e30f27b98b5c", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/loras/comfy_tatami_ao.safetensors" },
+        { "dir": "embeddings", "name": "marigold_v2_albedo_conditioning.safetensors", "size": 2573432, "sha256": "f3d70cc7d4d37743e3f4da197b97a2d2847a8a172a50f86112642ecfa99834fd", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/embeddings/marigold_v2_albedo_conditioning.safetensors" },
+        { "dir": "embeddings", "name": "marigold_v2_depth_conditioning.safetensors", "size": 2422904, "sha256": "9f5c00a2df993136c541cdbc37bcfb81ab1ba81adaec25bfb9cbfff81edd7c9c", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/embeddings/marigold_v2_depth_conditioning.safetensors" },
+        { "dir": "embeddings", "name": "marigold_v2_normals_conditioning.safetensors", "size": 2537592, "sha256": "a0f82526b471482dfb2c2403aa63582f7732241d706f1f5b0daeda88762eeb5f", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/embeddings/marigold_v2_normals_conditioning.safetensors" },
+        { "dir": "vae", "name": "marigold_v2_albedo_vae.safetensors", "size": 253806278, "sha256": "91524d3ecafcbb25ceea3d7a76b09581eb27664fb1ba09996db3da2b1f91563f", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/vae/marigold_v2_albedo_vae.safetensors" },
+        { "dir": "vae", "name": "marigold_v2_depth_log_stage2_vae.safetensors", "size": 253806278, "sha256": "0c1a95f7410678a93b59ba42b3a069f50b54ff9f6e35525699eb8fcd63ce332c", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/vae/marigold_v2_depth_log_stage2_vae.safetensors" },
+        { "dir": "vae", "name": "marigold_v2_normals_vae.safetensors", "size": 253806278, "sha256": "66db6213a47b53e8835df48c9977f06cd74c9a973c6f0ac4d65a725de03add71", "url": "https://huggingface.co/Comfy-Org/Comfy-Tatami/resolve/d80a590524a01086eb7b2dd6af3bdcbc0a3dd085/vae/marigold_v2_normals_vae.safetensors" }
+      ]
+    },
+    {
+      "id": "ocr-tur", "app": "folio", "kind": "language", "name": { "en": "Turkish text recognition (OCR)", "tr": "Türkçe metin tanıma (OCR)", "de": "Türkische Texterkennung (OCR)" },
+      "description": { "en": "Turns scanned Turkish documents into searchable text.", "tr": "Taranmış Türkçe belgelerdeki yazıyı aranabilir metne çevirir.", "de": "Macht gescannte türkische Dokumente durchsuchbar." },
+      "license": "Apache-2.0", "website": "https://github.com/tesseract-ocr/tessdata_fast", "location": "folio-tessdata",
+      "files": [
+        { "dir": "", "name": "tur.traineddata", "size": 4550554, "sha256": "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7", "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/tur.traineddata" }
+      ]
+    }
+  ]
+}

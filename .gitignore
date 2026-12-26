@@ -1,0 +1,8 @@
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+# Çalışırken oluşan klasörler
+/app/
+/builds/
+/data/
+/cache/
