@@ -150,11 +150,13 @@ impl Net {
         Self { agent }
     }
 
-    /// Yalnız deneme derlemesi (`make-setup.ps1 -FakeGitHub`): yayınlar STIPPLA_FAKE_GITHUB adresindeki yerel sunucudan gelir.
+    /// Yalnız deneme derlemesi (`make-setup.ps1 -FakeGitHub`): yayınlar STIPPLA_FAKE_GITHUB adresindeki yerel sunucudan,
+    /// adres verilmemişse her zamanki gibi GitHub'dan gelir.
     #[cfg(all(feature = "fake-github", not(test)))]
-    pub fn new(_: ureq::Agent) -> Self {
-        let agent = ureq::Agent::config_builder().proxy(None).build().into();
-        Self { agent, via: std::sync::Arc::new(std::sync::Mutex::new(std::env::var("STIPPLA_FAKE_GITHUB").ok())) }
+    pub fn new(agent: ureq::Agent) -> Self {
+        let local = std::env::var("STIPPLA_FAKE_GITHUB").ok();
+        let agent = if local.is_some() { ureq::Agent::config_builder().proxy(None).build().into() } else { agent };
+        Self { agent, via: std::sync::Arc::new(std::sync::Mutex::new(local)) }
     }
 
     /// Testler internete çıkmaz: yerel sunucu verilmemişse bağlantı yoktur.
@@ -167,7 +169,8 @@ impl Net {
         #[cfg(any(test, feature = "fake-github"))]
         let url = &match self.via.lock().unwrap().as_ref() {
             Some(local) => format!("{local}/{}", url.strip_prefix("https://").expect("only https gets here")),
-            None => return Err(Miss::Offline),
+            None if cfg!(test) => return Err(Miss::Offline),
+            None => url.to_string(),
         };
         let mut request = self.agent.get(url);
         if let Some(from) = range {

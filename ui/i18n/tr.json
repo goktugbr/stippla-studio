@@ -1,5 +1,8 @@
 {
   "nav_label": "Bölümler",
+  "starting": "Başlatılıyor…",
+  "view_missing": "Stippla Studio penceresini göstermek için Microsoft Edge WebView2 gerekiyor ve bu bilgisayarda yok.\n\nMicrosoft'un sayfasından kurun, sonra Stippla Studio'yu yeniden açın. Sayfa şimdi açılsın mı?",
+  "view_failed": "Microsoft Edge WebView2 başlamadı; bu yüzden Stippla Studio penceresini gösteremiyor.\n\nBilgisayarı yeniden başlatıp tekrar deneyin. Olmazsa WebView2'yi Microsoft'un sayfasından yeniden kurun. Sayfa şimdi açılsın mı?",
   "apps": "Uygulamalar",
   "addons": "Eklentiler",
   "updates": "Güncellemeler",

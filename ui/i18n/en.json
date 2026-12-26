@@ -1,5 +1,8 @@
 {
   "nav_label": "Sections",
+  "starting": "Starting…",
+  "view_missing": "Stippla Studio needs Microsoft Edge WebView2 to show its window, and it is not on this PC.\n\nInstall it from Microsoft's page, then open Stippla Studio again. Open the page now?",
+  "view_failed": "Microsoft Edge WebView2 did not start, so Stippla Studio cannot show its window.\n\nRestart the PC and try again. If that does not help, install WebView2 again from Microsoft's page. Open the page now?",
   "apps": "Apps",
   "addons": "Add-ons",
   "updates": "Updates",

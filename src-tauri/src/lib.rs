@@ -8,6 +8,7 @@ mod online;
 mod packages;
 mod setup;
 mod shelf;
+mod starting;
 mod system;
 mod version;
 mod window;
@@ -20,7 +21,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::ipc::Response;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -55,6 +56,8 @@ struct Ui {
     /// Simgenin şimdiki menüsü, ipucu ve görüntüsü (açık görev çubuğu mu, boyut).
     tray: Mutex<(String, String, Option<(bool, u32)>)>,
     clicks: Clicks,
+    /// Yavaş açılışta görünen küçük pencere.
+    starting: Mutex<Option<starting::Starting>>,
 }
 
 /// Çift tıklama Windows'tan "tıklama, çift tıklama, tıklama" diye gelir; sonuncusu pencereyi geri gizlemesin.
@@ -108,6 +111,8 @@ fn mode(args: &[String], hidden: Option<&str>) -> Mode {
 /// kullanır; bu sade arayüzün ona ihtiyacı yok, bellek çizim ve yapay zekâ programlarına kalsın.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu";
 /// Arayüz `ready` demezse pencerenin yine de açılacağı süre.
+/// Microsoft'un WebView2 indirme sayfası.
+const WEBVIEW_PAGE: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 const SHOW_ANYWAY: Duration = Duration::from_secs(4);
 /// Denetim zamanının gelip gelmediğine bakma aralığı; denetimin kendisi günde bir kezdir.
 const LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
@@ -442,6 +447,8 @@ fn show_first(app: &AppHandle) {
             system::cloak(hwnd.0, false);
         }
         show_main(app);
+        // Ana pencere artık üstte; küçük pencere altında kapanır.
+        lock(&app.state::<Ui>().starting).take();
     }
 }
 
@@ -471,7 +478,7 @@ fn show_main(app: &AppHandle) {
         let app = app.clone();
         std::thread::spawn(move || {
             if let Err(e) = create_window(&app) {
-                eprintln!("cannot create the window: {e}");
+                cannot_open(&app, &e);
                 app.state::<Ui>().created.store(false, Ordering::SeqCst);
             }
         });
@@ -561,19 +568,59 @@ fn web_awake(_view: &tauri::webview::PlatformWebview, _awake: bool) {}
 /// Ekranların çalışma alanları ve pencerenin şimdi bulunduğu ekranın sırası.
 #[cfg(windows)]
 fn screens(w: &WebviewWindow) -> tauri::Result<(Vec<window::Area>, usize)> {
+    Ok(areas(w.available_monitors()?, w.current_monitor()?.or(w.primary_monitor()?)))
+}
+
+/// Ekranların çalışma alanları ve `current` ekranının sırası.
+#[cfg(windows)]
+fn areas(monitors: Vec<tauri::Monitor>, current: Option<tauri::Monitor>) -> (Vec<window::Area>, usize) {
     let area = |m: &tauri::Monitor| {
         let a = m.work_area();
         window::Area { x: a.position.x, y: a.position.y, width: a.size.width as i32, height: a.size.height as i32, scale: m.scale_factor() }
     };
-    let areas: Vec<_> = w.available_monitors()?.iter().map(area).collect();
-    let current = w.current_monitor()?.or(w.primary_monitor()?).map(|m| area(&m));
+    let areas: Vec<_> = monitors.iter().map(area).collect();
+    let current = current.map(|m| area(&m));
     // Yalnız deneme derlemesi: STIPPLA_SCREEN=1024x720 küçük bir ekranın mantıksal çalışma alanı yerine geçer.
     #[cfg(feature = "fake-github")]
     if let (Some(a), Some((width, height))) = (current, std::env::var("STIPPLA_SCREEN").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse::<f64>().ok()?, h.parse::<f64>().ok()?))))) {
-        return Ok((vec![window::Area { width: (width * a.scale) as i32, height: (height * a.scale) as i32, ..a }], 0));
+        return (vec![window::Area { width: (width * a.scale) as i32, height: (height * a.scale) as i32, ..a }], 0);
     }
     let main = areas.iter().position(|a| Some(*a) == current).unwrap_or(0);
-    Ok((areas, main))
+    (areas, main)
+}
+
+/// Pencere olağandan geç gelirse, geleceği yerde küçük bir pencere "Başlatılıyor…" der.
+#[cfg(windows)]
+fn begin_starting(app: &AppHandle, since: Instant) -> tauri::Result<()> {
+    let Settings { theme, window: saved, language, .. } = core_of(app).map(|c| c.settings()).unwrap_or_default();
+    let (areas, main) = areas(app.available_monitors()?, app.primary_monitor()?);
+    let Some(over) = window::open_at(saved, &areas, main, window::Frame::default()) else { return Ok(()) };
+    let middle = (over.x + over.width / 2, over.y + over.height / 2);
+    let holds = |a: &&window::Area| (a.x..a.x + a.width).contains(&middle.0) && (a.y..a.y + a.height).contains(&middle.1);
+    let scale = areas.iter().find(holds).map_or(1.0, |a| a.scale);
+    // Yalnız deneme derlemesi: başka bir ekran ölçeği.
+    #[cfg(feature = "fake-github")]
+    let scale = std::env::var("STIPPLA_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(scale);
+    let look = starting::Look { dark: is_dark(&theme), over, scale, text: i18n::text(&language, "starting") };
+    *lock(&app.state::<Ui>().starting) = Some(starting::Starting::begin(since, look));
+    Ok(())
+}
+
+/// Sayfayı gösteren WebView2 yok ya da açılmadı: ne yapılacağını söyler.
+fn cannot_open(app: &AppHandle, error: &tauri::Error) {
+    eprintln!("cannot create the window: {error}");
+    let starting = lock(&app.state::<Ui>().starting).take();
+    if let Some(starting) = starting {
+        starting.end();
+    }
+    #[cfg(windows)]
+    {
+        let language = core_of(app).map(|c| c.settings()).unwrap_or_default().language;
+        let key = if tauri::webview_version().is_ok() { "view_failed" } else { "view_missing" };
+        if system::ask("Stippla Studio", &i18n::text(&language, key)) {
+            let _ = app.opener().open_url(WEBVIEW_PAGE, None::<&str>);
+        }
+    }
 }
 
 /// Pencereyi kayıtlı ya da olağan yerine, çalışma alanına sığdırarak koyar. Pencere görünür olur; öne gelmez.
@@ -733,7 +780,19 @@ fn first_webview(app: &AppHandle) -> tauri::Result<PathBuf> {
 }
 
 /// Pencereyi görünmeden hazırlar; sayfa ilk çizimini bitirince `ready` ile görünür olur.
+fn is_dark(theme: &str) -> bool {
+    theme == "dark" || (theme == "system" && system::prefers_dark())
+}
+
 fn create_window(app: &AppHandle) -> tauri::Result<()> {
+    // Yalnız deneme derlemesi: yavaş açılışı taklit eder.
+    #[cfg(feature = "fake-github")]
+    if let Some(ms) = std::env::var("STIPPLA_SLOW").ok().and_then(|s| s.parse().ok()) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    // Tauri'nin kendi iletisi yalnız İngilizce; WebView2 yoksa ondan önce anlaşılır.
+    #[cfg(windows)]
+    tauri::webview_version().map_err(std::io::Error::other)?;
     let core = core_of(app);
     let Settings { theme, window: place, .. } = core.as_ref().map(|c| c.settings()).unwrap_or_default();
     // WebView2 önbelleği de Stippla Studio klasöründe kalsın. Bu klasörü 0.1.0'ın `data/webview`
@@ -744,7 +803,7 @@ fn create_window(app: &AppHandle) -> tauri::Result<()> {
         .additional_browser_args(BROWSER_ARGS)
         .decorations(false)
         .visible(false)
-        .background_color(background(theme == "dark" || (theme == "system" && system::prefers_dark())))
+        .background_color(background(is_dark(&theme)))
         .data_directory(core.map_or(first_webview(app)?, |c| c.root.join("Launcher").join("cache").join("webview")))
         .center()
         .build()?;
@@ -776,6 +835,7 @@ fn watch_updates(core: Arc<Core>) {
 }
 
 pub fn run() {
+    let since = Instant::now();
     let hidden = std::env::var(HIDDEN_VAR).ok();
     // Buradan açılan uygulamalara geçmesin.
     std::env::remove_var(HIDDEN_VAR);
@@ -819,7 +879,14 @@ pub fn run() {
                 let _ = first_webview(handle).map(std::fs::remove_dir_all);
             }
             app.state::<Ui>().created.store(true, Ordering::SeqCst);
-            create_window(handle)?;
+            #[cfg(windows)]
+            if let Err(e) = begin_starting(handle, since) {
+                eprintln!("cannot place the start window: {e}");
+            }
+            if let Err(e) = create_window(handle) {
+                cannot_open(handle, &e);
+                std::process::exit(1);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

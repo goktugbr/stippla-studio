@@ -1279,6 +1279,13 @@ impl Core {
 
     /// Yönetici iznini gerekiyorsa kurulum dosyasının kendisi ister; kullanıcıya özel kurulumlar izinsiz çalışır.
     fn run_installer(&self, exe: &Path, args: &str, control: &Control) -> Result<(), Stop> {
+        // Yalnız deneme derlemesi: gerçek GitHub'dan ineni çalıştırmadan, çalıştırılacak olanı yazar.
+        #[cfg(feature = "fake-github")]
+        if let Some(note) = std::env::var_os("STIPPLA_NO_INSTALL") {
+            let sum = fs::read(exe).map(|b| format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(b))).unwrap_or_default();
+            let _ = fs::write(note, format!("{}\n{args}\n{sum}", exe.display()));
+            return Err(Stop::Failed("installer not started".into()));
+        }
         system::powershell(
             "try { $p = Start-Process -FilePath $env:ST_EXE -ArgumentList $env:ST_ARGS -Wait -PassThru } \
              catch { \

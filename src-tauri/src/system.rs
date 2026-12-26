@@ -447,6 +447,19 @@ pub fn in_front(hwnd: *mut std::ffi::c_void) -> bool {
     true
 }
 
+/// Sayfa açılamadığında Windows'un kendi penceresiyle sorar; "Evet" ise doğru.
+#[cfg(windows)]
+pub fn ask(title: &str, text: &str) -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(hwnd: *mut std::ffi::c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
+    }
+    const KIND: u32 = 0x4 | 0x30 | 0x1_0000; // YESNO | ICONWARNING | SETFOREGROUND
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    // SAFETY: iki metin de çağrı boyunca yaşar ve sıfırla biter.
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), KIND) == 6 }
+}
+
 /// Pencereyi öteki uygulamaların üstüne çıkarır. Windows odağı vermese bile pencere görünür.
 #[cfg(windows)]
 pub fn raise(hwnd: *mut std::ffi::c_void) {
